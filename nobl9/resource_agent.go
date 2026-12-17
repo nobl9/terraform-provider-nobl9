@@ -235,7 +235,7 @@ func marshalAgent(d resourceInterface) (*v1alphaAgent.Agent, diag.Diagnostics) {
 			AppDynamics:             marshalAgentAppDynamics(d, diags),
 			AzureMonitor:            marshalAgentAzureMonitor(d, diags),
 			BigQuery:                marshalAgentBigQuery(d),
-			CloudWatch:              marshalAgentCloudWatch(d),
+			CloudWatch:              marshalAgentCloudWatch(d, diags),
 			Datadog:                 marshalAgentDatadog(d, diags),
 			Dynatrace:               marshalAgentDynatrace(d, diags),
 			Elasticsearch:           marshalAgentElasticsearch(d, diags),
@@ -322,6 +322,8 @@ func unmarshalAgentConfig(
 		set(d, hclName, []interface{}{map[string]interface{}{
 			"tenant_id": agent.Spec.AzureMonitor.TenantID,
 		}}, &diags)
+	case agentSpecJSONName(v1alphaAgent.Spec{}.CloudWatch, diags):
+		set(d, hclName, unmarshalAgentCloudWatch(d, agent.Spec.CloudWatch), &diags)
 	case agentSpecJSONName(v1alphaAgent.Spec{}.Dynatrace, diags):
 		set(d, hclName, []interface{}{map[string]interface{}{
 			"url":          agent.Spec.Dynatrace.URL,
@@ -597,17 +599,34 @@ func schemaAgentCloudWatch() map[string]*schema.Schema {
 			MaxItems:    1,
 			Elem: &schema.Resource{
 				Description: "Agent configuration is not required.",
+				Schema: map[string]*schema.Schema{
+					cloudWatchFailoverConfigKey: getCloudWatchFailoverSchema(),
+				},
 			},
 		},
 	}
 }
 
-func marshalAgentCloudWatch(d resourceInterface) *v1alphaAgent.CloudWatchConfig {
+func marshalAgentCloudWatch(d resourceInterface, diags diag.Diagnostics) *v1alphaAgent.CloudWatchConfig {
 	if !isAgentType(d, cloudWatchAgentType) {
 		return nil
 	}
 
-	return &v1alphaAgent.CloudWatchConfig{}
+	data := getAgentResourceData(d, cloudWatchAgentType, cloudWatchAgentConfigKey, diags)
+	return &v1alphaAgent.CloudWatchConfig{
+		Failover: marshalCloudWatchFailover(data[cloudWatchFailoverConfigKey]),
+	}
+}
+
+// unmarshalAgentCloudWatch leaves out an empty cloudwatch_config that the state doesn't have,
+// or Terraform plans to remove it after every apply.
+func unmarshalAgentCloudWatch(d *schema.ResourceData, config *v1alphaAgent.CloudWatchConfig) []interface{} {
+	if config.Failover == nil && d.Get(cloudWatchAgentConfigKey).(*schema.Set).Len() == 0 {
+		return nil
+	}
+	return []interface{}{map[string]interface{}{
+		cloudWatchFailoverConfigKey: unmarshalCloudWatchFailover(config.Failover),
+	}}
 }
 
 /**

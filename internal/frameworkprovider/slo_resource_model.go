@@ -218,6 +218,12 @@ type BigQueryModel struct {
 }
 
 type CloudWatchModel struct {
+	CloudWatchQueryModel
+	Failover []CloudWatchQueryModel `tfsdk:"failover"`
+}
+
+// CloudWatchQueryModel holds the query fields shared by the cloudwatch block and its failover block.
+type CloudWatchQueryModel struct {
 	AccountID  types.String               `tfsdk:"account_id"`
 	Region     string                     `tfsdk:"region"`
 	Namespace  types.String               `tfsdk:"namespace"`
@@ -1001,7 +1007,15 @@ func cloudWatchToModel(src *v1alphaSLO.CloudWatchMetric) *CloudWatchModel {
 	if src == nil {
 		return nil
 	}
-	model := &CloudWatchModel{
+	model := &CloudWatchModel{CloudWatchQueryModel: cloudWatchQueryToModel(*src)}
+	if src.Failover != nil {
+		model.Failover = []CloudWatchQueryModel{cloudWatchQueryToModel(src.Failover.Metric())}
+	}
+	return model
+}
+
+func cloudWatchQueryToModel(src v1alphaSLO.CloudWatchMetric) CloudWatchQueryModel {
+	return CloudWatchQueryModel{
 		Region:     *src.Region,
 		Namespace:  types.StringPointerValue(src.Namespace),
 		MetricName: types.StringPointerValue(src.MetricName),
@@ -1009,18 +1023,22 @@ func cloudWatchToModel(src *v1alphaSLO.CloudWatchMetric) *CloudWatchModel {
 		SQL:        types.StringPointerValue(src.SQL),
 		JSON:       types.StringPointerValue(src.JSON),
 		AccountID:  types.StringPointerValue(src.AccountID),
+		Dimensions: cloudWatchDimensionsToModel(src.Dimensions),
 	}
-	if len(src.Dimensions) > 0 {
-		dimensions := make([]CloudWatchDimensionModel, len(src.Dimensions))
-		for i, d := range src.Dimensions {
-			dimensions[i] = CloudWatchDimensionModel{
-				Name:  *d.Name,
-				Value: *d.Value,
-			}
+}
+
+func cloudWatchDimensionsToModel(src []v1alphaSLO.CloudWatchMetricDimension) []CloudWatchDimensionModel {
+	if len(src) == 0 {
+		return nil
+	}
+	dimensions := make([]CloudWatchDimensionModel, len(src))
+	for i, d := range src {
+		dimensions[i] = CloudWatchDimensionModel{
+			Name:  *d.Name,
+			Value: *d.Value,
 		}
-		model.Dimensions = dimensions
 	}
-	return model
+	return dimensions
 }
 
 func dash0ToModel(src *v1alphaSLO.Dash0Metric) *Dash0Model {
@@ -1391,29 +1409,52 @@ func modelToCloudWatch(model *CloudWatchModel) *v1alphaSLO.CloudWatchMetric {
 	if model == nil {
 		return nil
 	}
-	spec := &v1alphaSLO.CloudWatchMetric{
+	spec := modelToCloudWatchQuery(model.CloudWatchQueryModel)
+	if len(model.Failover) > 0 {
+		failover := modelToCloudWatchQuery(model.Failover[0])
+		spec.Failover = &v1alphaSLO.CloudWatchMetricFailover{
+			Region:     failover.Region,
+			Namespace:  failover.Namespace,
+			MetricName: failover.MetricName,
+			Stat:       failover.Stat,
+			Dimensions: failover.Dimensions,
+			AccountID:  failover.AccountID,
+			SQL:        failover.SQL,
+			JSON:       failover.JSON,
+		}
+	}
+	return &spec
+}
+
+func modelToCloudWatchQuery(model CloudWatchQueryModel) v1alphaSLO.CloudWatchMetric {
+	spec := v1alphaSLO.CloudWatchMetric{
 		Region:     &model.Region,
 		Namespace:  model.Namespace.ValueStringPointer(),
 		MetricName: model.MetricName.ValueStringPointer(),
 		Stat:       model.Stat.ValueStringPointer(),
 		SQL:        model.SQL.ValueStringPointer(),
 		JSON:       model.JSON.ValueStringPointer(),
+		Dimensions: modelToCloudWatchDimensions(model.Dimensions),
 	}
 	if !isNullOrUnknown(model.AccountID) {
 		accountID := model.AccountID.ValueString()
 		spec.AccountID = &accountID
 	}
-	if len(model.Dimensions) > 0 {
-		dimensions := make([]v1alphaSLO.CloudWatchMetricDimension, len(model.Dimensions))
-		for i, d := range model.Dimensions {
-			dimensions[i] = v1alphaSLO.CloudWatchMetricDimension{
-				Name:  &d.Name,
-				Value: &d.Value,
-			}
-		}
-		spec.Dimensions = dimensions
-	}
 	return spec
+}
+
+func modelToCloudWatchDimensions(models []CloudWatchDimensionModel) []v1alphaSLO.CloudWatchMetricDimension {
+	if len(models) == 0 {
+		return nil
+	}
+	dimensions := make([]v1alphaSLO.CloudWatchMetricDimension, len(models))
+	for i, d := range models {
+		dimensions[i] = v1alphaSLO.CloudWatchMetricDimension{
+			Name:  &d.Name,
+			Value: &d.Value,
+		}
+	}
+	return dimensions
 }
 
 func modelToDash0(model *Dash0Model) *v1alphaSLO.Dash0Metric {
