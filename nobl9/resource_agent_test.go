@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nobl9/nobl9-go/manifest"
+	"github.com/nobl9/nobl9-go/manifest/v1alpha"
 	v1alphaAgent "github.com/nobl9/nobl9-go/manifest/v1alpha/agent"
 )
 
@@ -39,6 +40,15 @@ func TestUnmarshalAgentSelectsReturnedConfiguration(t *testing.T) {
 				TenantID: "tenant-id",
 			}},
 			fields: map[string]interface{}{"tenant_id": "tenant-id"},
+		},
+		{
+			name: cloudWatchAgentType, key: cloudWatchAgentConfigKey,
+			spec: v1alphaAgent.Spec{CloudWatch: &v1alphaAgent.CloudWatchConfig{
+				Failover: &v1alpha.CloudWatchFailoverConfig{PrimaryRegion: "us-west-2", FailoverRegion: "us-east-2"},
+			}},
+			fields: map[string]interface{}{cloudWatchFailoverConfigKey: []interface{}{map[string]interface{}{
+				"primary_region": "us-west-2", "failover_region": "us-east-2",
+			}}},
 		},
 		{
 			name: dynatraceAgentType, key: dynatraceAgentConfigKey,
@@ -71,6 +81,26 @@ func TestUnmarshalAgentSelectsReturnedConfiguration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMarshalAgentCloudWatchAcceptsEmptyConfig(t *testing.T) {
+	t.Parallel()
+	// Terraform passes an empty cloudwatch_config {} block as a nil set element.
+	data := emptyCloudWatchConfigData{}
+
+	config := marshalAgentCloudWatch(data, nil)
+
+	require.NotNil(t, config)
+	assert.Nil(t, config.Failover)
+}
+
+type emptyCloudWatchConfigData struct{ resourceInterface }
+
+func (emptyCloudWatchConfigData) Get(key string) any {
+	if key == agentTypeKey {
+		return cloudWatchAgentType
+	}
+	return schema.NewSet(func(any) int { return 0 }, []any{nil})
 }
 
 func TestAcc_Nobl9Agent(t *testing.T) {

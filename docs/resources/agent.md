@@ -120,6 +120,19 @@ Required:
 <a id="nestedblock--cloudwatch_config"></a>
 ### Nested Schema for `cloudwatch_config`
 
+Optional:
+
+- `failover` (Block List, Max: 1) Region failover of the data source. A failover event sent to Nobl9 switches the queries in `primary_region` to `failover_region`, and a recovery event switches them back. (see [below for nested schema](#nestedblock--cloudwatch_config--failover))
+
+<a id="nestedblock--cloudwatch_config--failover"></a>
+### Nested Schema for `cloudwatch_config.failover`
+
+Required:
+
+- `failover_region` (String) AWS region to use during a failover. It must differ from `primary_region`.
+- `primary_region` (String) AWS region to replace during a failover.
+
+
 
 <a id="nestedblock--dash0_config"></a>
 ### Nested Schema for `dash0_config`

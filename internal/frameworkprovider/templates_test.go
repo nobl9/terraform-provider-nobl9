@@ -99,10 +99,11 @@ func renderMetricTypeFields(blockName string, metricModel interface{}, baseInden
 		return rv.String()
 	}
 	var fields []string
-	rt := rv.Type()
-	for i := 0; i < rv.NumField(); i++ {
-		field := rv.Field(i)
-		structField := rt.Field(i)
+	for _, structField := range reflect.VisibleFields(rv.Type()) {
+		if structField.Anonymous {
+			continue
+		}
+		field := rv.FieldByIndex(structField.Index)
 		if field.IsZero() {
 			continue
 		}
