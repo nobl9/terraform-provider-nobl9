@@ -611,6 +611,10 @@ func marshalAgentCloudWatch(d resourceInterface, diags diag.Diagnostics) *v1alph
 	if !isAgentType(d, cloudWatchAgentType) {
 		return nil
 	}
+	// An empty cloudwatch_config {} block is a nil set element.
+	if config := d.Get(cloudWatchAgentConfigKey).(*schema.Set).List(); len(config) == 0 || config[0] == nil {
+		return &v1alphaAgent.CloudWatchConfig{}
+	}
 
 	data := getAgentResourceData(d, cloudWatchAgentType, cloudWatchAgentConfigKey, diags)
 	return &v1alphaAgent.CloudWatchConfig{

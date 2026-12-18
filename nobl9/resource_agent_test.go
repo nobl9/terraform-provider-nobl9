@@ -83,6 +83,26 @@ func TestUnmarshalAgentSelectsReturnedConfiguration(t *testing.T) {
 	}
 }
 
+func TestMarshalAgentCloudWatchAcceptsEmptyConfig(t *testing.T) {
+	t.Parallel()
+	// Terraform passes an empty cloudwatch_config {} block as a nil set element.
+	data := emptyCloudWatchConfigData{}
+
+	config := marshalAgentCloudWatch(data, nil)
+
+	require.NotNil(t, config)
+	assert.Nil(t, config.Failover)
+}
+
+type emptyCloudWatchConfigData struct{ resourceInterface }
+
+func (emptyCloudWatchConfigData) Get(key string) any {
+	if key == agentTypeKey {
+		return cloudWatchAgentType
+	}
+	return schema.NewSet(func(any) int { return 0 }, []any{nil})
+}
+
 func TestAcc_Nobl9Agent(t *testing.T) {
 	cases := []struct {
 		name       string
