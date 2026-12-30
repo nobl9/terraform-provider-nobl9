@@ -140,7 +140,8 @@ func TestSLOResource_Create_replayResponse(t *testing.T) {
 	}
 }
 
-func TestSLOResource_refusedReplayDoesNotReplaceSLO(t *testing.T) {
+func TestAccSLOResource_refusedReplayDoesNotReplaceSLO(t *testing.T) {
+	testAccSetup(t)
 	unsetProviderConfigEnv(t)
 	t.Setenv("TERRAFORM_NOBL9_DISABLE_OKTA", "true")
 	var replayRequests atomic.Int32
@@ -195,7 +196,7 @@ resource "nobl9_slo" "this" {
 			PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("nobl9_slo.this", action)},
 		}
 	}
-	resourceTest.UnitTest(t, resourceTest.TestCase{
+	resourceTest.Test(t, resourceTest.TestCase{
 		ProtoV6ProviderFactories: map[string]func() (tfprotov6.ProviderServer, error){
 			"nobl9": func() (tfprotov6.ProviderServer, error) { return testAccNewMux(context.Background()) },
 		},
