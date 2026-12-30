@@ -182,7 +182,13 @@ func (s sdkClient) GetSLO(ctx context.Context, name, project string) (v1alphaSLO
 	return genericGetObject[v1alphaSLO.SLO](ctx, s.client, manifest.KindSLO, name, project)
 }
 
+// replayRefusedError is the reason why the platform refused to run a Replay.
+type replayRefusedError string
+
+func (e replayRefusedError) Error() string { return string(e) }
+
 // Replay runs historical data retrieval for the given SLO.
+// It returns [replayRefusedError] when the platform refuses to run it.
 func (s sdkClient) Replay(ctx context.Context, payload replayV1.RunRequest) error {
 	err := s.client.Replay().V1().Run(ctx, payload)
 	if err == nil {
@@ -192,10 +198,13 @@ func (s sdkClient) Replay(ctx context.Context, payload replayV1.RunRequest) erro
 	if !errors.As(err, &httpErr) || len(httpErr.Errors) == 0 {
 		return err
 	}
-	return errors.New(string(replayUnavailabilityReasonExplanation(
-		httpErr.Errors[0].Title,
-		httpErr.StatusCode,
-	)))
+	reason := string(replayUnavailabilityReasonExplanation(httpErr.Errors[0].Title, httpErr.StatusCode))
+	switch httpErr.StatusCode {
+	case http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity:
+		return replayRefusedError(reason)
+	default:
+		return errors.New(reason)
+	}
 }
 
 func (s sdkClient) MoveSLOs(ctx context.Context, sloName, oldProject, newProject, newService string) diag.Diagnostics {
