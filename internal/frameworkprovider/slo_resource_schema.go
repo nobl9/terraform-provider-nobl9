@@ -59,7 +59,8 @@ var sloResourceSchema = func() schema.Schema {
 			"retrieve_historical_data_from": schema.StringAttribute{
 				Optional: true,
 				Description: "If set, the retrieval of historical data for a newly created SLO will be triggered, " +
-					"starting from the specified date. Needs to be RFC3339 format.",
+					"starting from the specified date. Needs to be RFC3339 format. " +
+					"If Nobl9 refuses the request for the data, the SLO is still created and a warning with the reason is shown.",
 				Validators: []validator.String{newDateTimeValidator(time.RFC3339)},
 				WriteOnly:  true,
 			},

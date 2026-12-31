@@ -2,6 +2,7 @@ package frameworkprovider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -389,6 +390,16 @@ func (s *SLOResource) runReplay(ctx context.Context, config tfsdk.Config, model 
 		},
 	}
 	if err := s.client.Replay(ctx, payload); err != nil {
+		var refused replayRefusedError
+		if errors.As(err, &refused) {
+			// An error would mark the created SLO as tainted, and the next apply would replace it.
+			diags.AddAttributeWarning(
+				attributePath,
+				"The request to retrieve historical data for the SLO was refused.",
+				refused.Error()+"\nThe SLO was created. The next apply will not repeat the request."+
+					" If no Replay is running or queued for the SLO, run one once the cause is resolved.")
+			return diags
+		}
 		diags.AddAttributeError(
 			attributePath,
 			"Failed to run historical data retrieval for the SLO.", err.Error())
