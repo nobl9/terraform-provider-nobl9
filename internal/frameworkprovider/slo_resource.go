@@ -395,9 +395,9 @@ func (s *SLOResource) runReplay(ctx context.Context, config tfsdk.Config, model 
 			// An error would mark the created SLO as tainted, and the next apply would replace it.
 			diags.AddAttributeWarning(
 				attributePath,
-				"Historical data retrieval for the SLO was refused.",
-				refused.Error()+"\nThe SLO was created. The next apply will not request the retrieval again."+
-					" Once the cause is resolved, run Replay for the SLO.")
+				"The request to retrieve historical data for the SLO was refused.",
+				refused.Error()+"\nThe SLO was created. The next apply will not repeat the request."+
+					" If no Replay is running or queued for the SLO, run one once the cause is resolved.")
 			return diags
 		}
 		diags.AddAttributeError(

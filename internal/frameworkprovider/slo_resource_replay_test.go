@@ -2,7 +2,6 @@ package frameworkprovider
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,80 +24,98 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Terraform marks a new resource as tainted when Create returns an error together with a state,
-// so a refused Replay must not end with an error.
 func TestSLOResource_Create_replayResponse(t *testing.T) {
 	t.Parallel()
 
-	const connectionDropped = 0
+	const (
+		connectionDropped = 0
+
+		triggered = "Historical data retrieval for the SLO has been triggered."
+		refused   = "The request to retrieve historical data for the SLO was refused."
+		failed    = "Failed to run historical data retrieval for the SLO."
+	)
 	tests := map[string]struct {
 		status   int
 		body     string
 		severity diag.Severity
+		summary  string
 		detail   string
 	}{
 		"accepted": {
 			status:   http.StatusOK,
 			severity: diag.SeverityWarning,
+			summary:  triggered,
 			detail:   "Data will be retrieved starting from",
 		},
 		"refused, data source without Replay support": {
 			status:   http.StatusBadRequest,
 			body:     "integration_does_not_support_replay",
 			severity: diag.SeverityWarning,
-			detail:   "The Data Source does not support Replay yet",
+			summary:  refused,
+			detail: "The Data Source does not support Replay yet\n" +
+				"The SLO was created. The next apply will not repeat the request." +
+				" If no Replay is running or queued for the SLO, run one once the cause is resolved.",
 		},
 		"refused, conflict": {
 			status:   http.StatusConflict,
 			body:     "replay is already in progress",
 			severity: diag.SeverityWarning,
+			summary:  refused,
 			detail:   "replay is already in progress",
 		},
 		"refused, unprocessable": {
 			status:   http.StatusUnprocessableEntity,
 			body:     "cannot run Replay",
 			severity: diag.SeverityWarning,
+			summary:  refused,
 			detail:   "cannot run Replay",
 		},
 		"unauthorized": {
 			status:   http.StatusUnauthorized,
 			body:     "unauthorized",
 			severity: diag.SeverityError,
+			summary:  failed,
 			detail:   "bad response (status: 401): unauthorized",
 		},
 		"forbidden": {
 			status:   http.StatusForbidden,
 			body:     "forbidden",
 			severity: diag.SeverityError,
+			summary:  failed,
 			detail:   "bad response (status: 403): forbidden",
 		},
 		"not found": {
 			status:   http.StatusNotFound,
 			body:     "not found",
 			severity: diag.SeverityError,
+			summary:  failed,
 			detail:   "bad response (status: 404): not found",
 		},
 		"too many requests": {
 			status:   http.StatusTooManyRequests,
 			body:     "slow down",
 			severity: diag.SeverityError,
+			summary:  failed,
 			detail:   "bad response (status: 429): slow down",
 		},
 		"internal error": {
 			status:   http.StatusInternalServerError,
 			body:     "internal error",
 			severity: diag.SeverityError,
+			summary:  failed,
 			detail:   "bad response (status: 500): internal error",
 		},
 		"unavailable": {
 			status:   http.StatusServiceUnavailable,
 			body:     "unavailable",
 			severity: diag.SeverityError,
+			summary:  failed,
 			detail:   "bad response (status: 503): unavailable",
 		},
 		"connection dropped": {
 			status:   connectionDropped,
 			severity: diag.SeverityError,
+			summary:  failed,
 			detail:   "EOF",
 		},
 	}
@@ -132,6 +149,7 @@ func TestSLOResource_Create_replayResponse(t *testing.T) {
 
 			require.Len(t, response.Diagnostics, 1)
 			assert.Equal(t, test.severity, response.Diagnostics[0].Severity())
+			assert.Equal(t, test.summary, response.Diagnostics[0].Summary())
 			assert.Contains(t, response.Diagnostics[0].Detail(), test.detail)
 			var created SLOResourceModel
 			require.False(t, response.State.Get(t.Context(), &created).HasError())
@@ -149,47 +167,18 @@ func TestAccSLOResource_refusedReplayDoesNotReplaceSLO(t *testing.T) {
 		replayRequests.Add(1)
 		http.Error(w, "integration_does_not_support_replay", http.StatusBadRequest)
 	})
-	config := fmt.Sprintf(`
+	model := sloResourceTemplateModel{ResourceName: "this", SLOResourceModel: getExampleSLOResource(t)}
+	model.RetrieveHistoricalDataFrom = types.StringValue(time.Now().Add(-time.Hour).Format(time.RFC3339))
+	providerConfig := fmt.Sprintf(`
 provider "nobl9" {
   organization   = "my-org"
   ingest_url     = %q
   no_config_file = true
 }
-
-resource "nobl9_slo" "this" {
-  name                          = "slo"
-  project                       = "default"
-  service                       = "service"
-  budgeting_method              = "Occurrences"
-  retrieve_historical_data_from = %q
-
-  indicator {
-    name    = "prometheus"
-    project = "default"
-    kind    = "Agent"
-  }
-
-  objective {
-    name         = "objective"
-    display_name = "Objective"
-    op           = "lt"
-    target       = 0.9
-    value        = 1
-    raw_metric {
-      query {
-        prometheus {
-          promql = "up"
-        }
-      }
-    }
-  }
-
-  time_window {
-    count      = 1
-    is_rolling = true
-    unit       = "Hour"
-  }
-}`, server.URL, time.Now().Add(-time.Hour).Format(time.RFC3339))
+`, server.URL)
+	config := providerConfig + newSLOResource(t, model)
+	model.DisplayName = types.StringValue("Changed")
+	changedConfig := providerConfig + newSLOResource(t, model)
 
 	expectAction := func(action plancheck.ResourceActionType) resourceTest.ConfigPlanChecks {
 		return resourceTest.ConfigPlanChecks{
@@ -203,13 +192,12 @@ resource "nobl9_slo" "this" {
 		Steps: []resourceTest.TestStep{
 			{Config: config, ConfigPlanChecks: expectAction(plancheck.ResourceActionCreate)},
 			{Config: config, ConfigPlanChecks: expectAction(plancheck.ResourceActionNoop)},
+			{Config: changedConfig, ConfigPlanChecks: expectAction(plancheck.ResourceActionUpdate)},
 		},
 	})
 	assert.EqualValues(t, 1, replayRequests.Load())
 }
 
-// newReplayTestServer returns an API that stores the applied object
-// and answers Replay requests with respondToReplay.
 func newReplayTestServer(t *testing.T, respondToReplay func(w http.ResponseWriter)) *httptest.Server {
 	t.Helper()
 	applied := []byte("[]")
@@ -218,10 +206,9 @@ func newReplayTestServer(t *testing.T, respondToReplay func(w http.ResponseWrite
 		case strings.HasSuffix(r.URL.Path, "/timetravel"):
 			respondToReplay(w)
 		case strings.HasSuffix(r.URL.Path, "/apply"):
-			body, err := io.ReadAll(r.Body)
-			if assert.NoError(t, err) && assert.True(t, json.Valid(body)) {
-				applied = body
-			}
+			var err error
+			applied, err = io.ReadAll(r.Body)
+			assert.NoError(t, err)
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(applied)
